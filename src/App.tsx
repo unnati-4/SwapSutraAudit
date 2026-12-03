@@ -7695,7 +7695,17 @@ export default function App() {
     poemDraft: ''
   });
   const [eventRegistered, setEventRegistered] = useState(false);
-  const isOpenMicRegistration = String(registeringFor?.category || '').trim().toLowerCase() === 'open mic';
+  const isOpenMicRegistration = [
+    registeringFor?.category,
+    registeringFor?.Category,
+    registeringFor?.eventCategory,
+    registeringFor?.EventCategory,
+    registeringFor?.eventType,
+    registeringFor?.type,
+    registeringFor?.title,
+    registeringFor?.tagline,
+    registeringFor?.description
+  ].some(value => String(value || '').toLowerCase().replace(/[^a-z]/g, '').includes('openmic'));
 
   // Event Notify State
   const [showNotifyModal, setShowNotifyModal] = useState(false);
@@ -9348,7 +9358,9 @@ export default function App() {
           email: eventForm.email,
           phone: eventForm.phone,
           city: eventForm.city,
-          eventCategory: registeringFor?.category || 'Reader Circle',
+          eventCategory: isOpenMicRegistration
+            ? 'Open Mic'
+            : (registeringFor?.category || registeringFor?.Category || registeringFor?.eventCategory || registeringFor?.EventCategory || 'Reader Circle'),
           registrationType: isOpenMicRegistration ? eventForm.registrationType : '',
           poemTitle: isOpenMicRegistration && eventForm.registrationType === 'speaker' ? eventForm.poemTitle : '',
           poemDraft: isOpenMicRegistration && eventForm.registrationType === 'speaker' ? eventForm.poemDraft : '',
@@ -15066,7 +15078,7 @@ export default function App() {
                     </div>
                   ) : (
                     <form onSubmit={handleEventRegistration} className="space-y-8">
-                      <p className="rounded-2xl border border-brand-gold/20 bg-brand-gold/10 px-5 py-4 text-center text-xs text-[var(--text-secondary)]">SwapSutra membership isn’t required. Members’ saved details are filled in automatically; guests can enter their details below.</p>
+
                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div className="space-y-2">
                           <label className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text ml-2">Full Name *</label>
@@ -15305,7 +15317,7 @@ export default function App() {
                            <div className="p-8 space-y-6">
                               <div className="space-y-4">
                                 <div className="space-y-1">
-                                  {ev.category && <span className="inline-flex rounded-full border border-brand-gold/25 bg-brand-gold/10 px-3 py-1 text-2xs font-bold uppercase tracking-widest text-brand-gold-text">{ev.category}</span>}
+                                  {(ev.category || ev.Category || ev.eventCategory || ev.EventCategory) && <span className="inline-flex rounded-full border border-brand-gold/25 bg-brand-gold/10 px-3 py-1 text-2xs font-bold uppercase tracking-widest text-brand-gold-text">{ev.category || ev.Category || ev.eventCategory || ev.EventCategory}</span>}
                                   <h3 className="text-2xl font-serif text-[var(--text-primary)] group-hover:text-brand-gold-text transition-colors">{ev.title}</h3>
                                   {ev.tagline && (
                                     <p className="text-2xs font-bold text-brand-gold-text uppercase tracking-widest">{ev.tagline}</p>
