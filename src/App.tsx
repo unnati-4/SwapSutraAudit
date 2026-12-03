@@ -15860,7 +15860,7 @@ export default function App() {
                   />
                   {/* Public event preview: guests should be able to discover
                       gatherings from the front door before they decide to join. */}
-                  {!activeUserEmail && (
+                  {(!activeUserEmail || isAccessGated) && (
                     <section
                       aria-labelledby="public-upcoming-events-title"
                       data-testid="public-upcoming-events"
