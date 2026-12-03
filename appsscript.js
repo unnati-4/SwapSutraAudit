@@ -9550,7 +9550,7 @@ function createTestimonial(data) {
 
 function getEvents() {
   try {
-    const eventHeaders = ["EventID", "CreatedAt", "CreatedBy", "Title", "Tagline", "Description", "Date", "StartTime", "EndTime", "Platform", "ZoomLink", "Capacity", "RegisteredCount", "Status", "ThumbnailURL", "BannerURL", "CoverImageURL", "GalleryFolderLink", "GalleryVisibility", "GalleryURLs", "VideoURLs", "LastUpdatedAt"];
+    const eventHeaders = ["EventID", "CreatedAt", "CreatedBy", "Title", "Tagline", "Description", "Date", "StartTime", "EndTime", "Platform", "ZoomLink", "Capacity", "RegisteredCount", "Status", "ThumbnailURL", "BannerURL", "CoverImageURL", "GalleryFolderLink", "GalleryVisibility", "GalleryURLs", "VideoURLs", "LastUpdatedAt", "Category"];
     const sheet = getOrCreateSheet('EventMaster', eventHeaders);
     ensureSheetHeaders(sheet, eventHeaders);
     const data = sheet.getDataRange().getValues();
@@ -9572,8 +9572,9 @@ function getEvents() {
 }
 
 function registerEvent(data) {
-  const eventHeaders = ["Timestamp", "EventID", "EventName", "FullName", "Email", "Mobile", "City", "ReaderType", "BooksAvailable", "BookCount", "Genres", "WhyJoin", "RegistrationStatus", "ThankYouMailStatus", "AdminNotificationStatus", "LastAttemptAt"];
+  const eventHeaders = ["Timestamp", "EventID", "EventName", "FullName", "Email", "Mobile", "City", "EventCategory", "RegistrationType", "PoemTitle", "PoemDraft", "ReaderType", "BooksAvailable", "BookCount", "Genres", "WhyJoin", "RegistrationStatus", "ThankYouMailStatus", "AdminNotificationStatus", "LastAttemptAt"];
   const sheet = getOrCreateSheet('EventRegistrations', eventHeaders);
+  ensureSheetHeaders(sheet, eventHeaders);
   
   const normalizedEmail = normalizeEmail(data.email);
   if (!normalizedEmail) return { success: false, message: "Email is required" };
@@ -9583,14 +9584,31 @@ function registerEvent(data) {
   
   const emailIdx = headers.indexOf('Email');
   const phoneIdx = headers.indexOf('Mobile');
+  const eventIdx = headers.indexOf('EventID');
+  const registrationTypeIdx = headers.indexOf('RegistrationType');
   const lastAttemptIdx = headers.indexOf('LastAttemptAt');
+  const registrationType = String(data.registrationType || '').trim().toLowerCase();
+  const eventCategory = String(data.eventCategory || '').trim();
+  const isOpenMic = eventCategory.toLowerCase() === 'open mic';
+
+  if (isOpenMic && !['audience', 'speaker'].includes(registrationType)) {
+    return { success: false, message: "Choose Audience or Speaker to register for an Open Mic." };
+  }
+  if (isOpenMic && registrationType === 'speaker' && (!String(data.poemTitle || '').trim() || !String(data.poemDraft || '').trim())) {
+    return { success: false, message: "Speakers must submit a poem title and draft." };
+  }
 
   const now = new Date();
 
   if (values.length > 1) {
     const existingIndex = values.findIndex((row, idx) => {
       if (idx === 0) return false;
-      return normalizeEmail(row[emailIdx]) === normalizedEmail || String(row[phoneIdx]).trim() === String(data.phone).trim();
+      const sameEventAndType = String(row[eventIdx] || '') === String(data.eventId || '') &&
+        String(row[registrationTypeIdx] || '').trim().toLowerCase() === registrationType;
+      const sameEmail = normalizeEmail(row[emailIdx]) === normalizedEmail;
+      const samePhone = String(row[phoneIdx] || '').trim() !== '' &&
+        String(row[phoneIdx]).trim() === String(data.phone || '').trim();
+      return sameEventAndType && (sameEmail || samePhone);
     });
 
     if (existingIndex !== -1) {
@@ -9614,6 +9632,10 @@ function registerEvent(data) {
     else if (h === 'Email') row[i] = normalizedEmail;
     else if (h === 'Mobile') row[i] = data.phone;
     else if (h === 'City') row[i] = data.city;
+    else if (h === 'EventCategory') row[i] = eventCategory;
+    else if (h === 'RegistrationType') row[i] = registrationType;
+    else if (h === 'PoemTitle') row[i] = registrationType === 'speaker' ? String(data.poemTitle || '').trim() : '';
+    else if (h === 'PoemDraft') row[i] = registrationType === 'speaker' ? String(data.poemDraft || '').trim() : '';
     else if (h === 'ReaderType') row[i] = data.readerType;
     else if (h === 'BooksAvailable') row[i] = data.booksAvailable;
     else if (h === 'BookCount') row[i] = data.bookCount;
@@ -9662,6 +9684,9 @@ function registerEvent(data) {
                       `Email: ${normalizedEmail}\n` +
                       `Mobile: ${data.phone}\n` +
                       `Event: ${data.eventName}\n` +
+                      `Category: ${eventCategory || 'Reader Circle'}\n` +
+                      `Registration type: ${registrationType || 'Attendee'}\n` +
+                      (registrationType === 'speaker' ? `Poem title: ${data.poemTitle}\n\nPoem draft:\n${data.poemDraft}\n` : '') +
                       `Timestamp: ${now.toLocaleString()}`;
     
     sendSwapSutraEmail({ to: adminEmail, subject: adminSubject, body: adminBody });
@@ -9872,7 +9897,7 @@ function subscribeNewsletter(data) {
 
 function createEvent(data) {
   if (!isAuthorizedAdminEmail(data.adminEmail)) return { success: false, message: "Unauthorized" };
-  const headers = ["EventID", "CreatedAt", "CreatedBy", "Title", "Tagline", "Description", "Date", "StartTime", "EndTime", "Platform", "ZoomLink", "Capacity", "RegisteredCount", "Status", "ThumbnailURL", "BannerURL", "CoverImageURL", "GalleryFolderLink", "GalleryVisibility", "GalleryURLs", "VideoURLs", "LastUpdatedAt"];
+  const headers = ["EventID", "CreatedAt", "CreatedBy", "Title", "Tagline", "Description", "Date", "StartTime", "EndTime", "Platform", "ZoomLink", "Capacity", "RegisteredCount", "Status", "ThumbnailURL", "BannerURL", "CoverImageURL", "GalleryFolderLink", "GalleryVisibility", "GalleryURLs", "VideoURLs", "LastUpdatedAt", "Category"];
   const sheet = getOrCreateSheet('EventMaster', headers);
   ensureSheetHeaders(sheet, headers);
   const id = generateId('SS_EVT_MSTR_');
@@ -9884,6 +9909,7 @@ function createEvent(data) {
     else if (h === 'CreatedAt') row[i] = now;
     else if (h === 'CreatedBy') row[i] = data.adminEmail;
     else if (h === 'Title') row[i] = data.title;
+    else if (h === 'Category') row[i] = data.category || 'Reader Circle';
     else if (h === 'Tagline') row[i] = data.tagline || "";
     else if (h === 'Description') row[i] = data.description;
     else if (h === 'Date') row[i] = data.date;
@@ -9922,7 +9948,7 @@ function createEvent(data) {
 
 function updateEvent(data) {
   if (!isAuthorizedAdminEmail(data.adminEmail)) return { success: false, message: "Unauthorized" };
-  const eventHeaders = ["EventID", "CreatedAt", "CreatedBy", "Title", "Tagline", "Description", "Date", "StartTime", "EndTime", "Platform", "ZoomLink", "Capacity", "RegisteredCount", "Status", "ThumbnailURL", "BannerURL", "CoverImageURL", "GalleryFolderLink", "GalleryVisibility", "GalleryURLs", "VideoURLs", "LastUpdatedAt"];
+  const eventHeaders = ["EventID", "CreatedAt", "CreatedBy", "Title", "Tagline", "Description", "Date", "StartTime", "EndTime", "Platform", "ZoomLink", "Capacity", "RegisteredCount", "Status", "ThumbnailURL", "BannerURL", "CoverImageURL", "GalleryFolderLink", "GalleryVisibility", "GalleryURLs", "VideoURLs", "LastUpdatedAt", "Category"];
   const sheet = getOrCreateSheet('EventMaster', eventHeaders);
   ensureSheetHeaders(sheet, eventHeaders);
   const values = sheet.getDataRange().getValues();
