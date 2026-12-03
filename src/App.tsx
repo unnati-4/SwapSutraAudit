@@ -10146,6 +10146,10 @@ export default function App() {
         if (Array.isArray(eventsData)) {
           setEvents(eventsData);
           writeLibraryCache(LIBRARY_CACHE_KEYS.events, eventsData);
+        } else {
+          // Allow another attempt if the public endpoint briefly returns an
+          // unsuccessful or unexpected payload.
+          eventsLoadedRef.current = false;
         }
       })
       .catch(() => { eventsLoadedRef.current = false; });
@@ -15854,6 +15858,51 @@ export default function App() {
                     onOpenAdBook={openAdBook}
                     adStart={shelfSeed}
                   />
+                  {/* Public event preview: guests should be able to discover
+                      gatherings from the front door before they decide to join. */}
+                  {!activeUserEmail && (
+                    <section
+                      aria-labelledby="public-upcoming-events-title"
+                      data-testid="public-upcoming-events"
+                      className="mx-auto mt-6 max-w-5xl rounded-[28px] border border-brand-border bg-[var(--bg-surface)] px-5 py-6 shadow-sm sm:mt-8 sm:rounded-[36px] sm:px-8 sm:py-8"
+                    >
+                      <div className="flex flex-wrap items-end justify-between gap-4">
+                        <div>
+                          <p className="text-2xs font-semibold uppercase tracking-eyebrow text-brand-gold-text">Come meet your reading people</p>
+                          <h2 id="public-upcoming-events-title" className="mt-2 font-serif text-2xl text-[var(--text-primary)] sm:text-3xl">Upcoming SwapSutra events</h2>
+                          <p className="mt-2 text-sm text-[var(--text-secondary)]">Open to readers and poetry lovers. Take a look before you register.</p>
+                        </div>
+                        <button type="button" onClick={() => navigateTo('events')} className="btn-outline !px-5 !py-3 text-2xs font-bold uppercase tracking-widest">
+                          View all events
+                        </button>
+                      </div>
+                      {upcomingReaderCircle.length > 0 ? (
+                        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          {upcomingReaderCircle.slice(0, 2).map(ev => (
+                            <article key={ev.eventId} className="rounded-2xl border border-brand-border/70 bg-[var(--bg-page)]/60 p-5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {(ev.category || ev.Category || ev.eventCategory || ev.EventCategory) && (
+                                  <span className="rounded-full bg-brand-gold/10 px-3 py-1 text-2xs font-bold uppercase tracking-widest text-brand-gold-text">
+                                    {ev.category || ev.Category || ev.eventCategory || ev.EventCategory}
+                                  </span>
+                                )}
+                                <span className="text-xs font-semibold text-[var(--text-secondary)]">{ev.date}</span>
+                              </div>
+                              <h3 className="mt-3 font-serif text-xl text-[var(--text-primary)]">{ev.title}</h3>
+                              {ev.tagline && <p className="mt-1 text-xs font-semibold text-brand-gold-text">{ev.tagline}</p>}
+                              <button type="button" onClick={() => navigateTo('events')} className="mt-4 text-xs font-bold text-brand-gold-text underline underline-offset-4">
+                                View event &amp; register
+                              </button>
+                            </article>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-5 rounded-2xl bg-[var(--bg-page)]/60 px-5 py-4 text-sm text-[var(--text-secondary)]">
+                          New gatherings will appear here as soon as they’re announced.
+                        </p>
+                      )}
+                    </section>
+                  )}
                   {/* 30 Sep: "Books wanted" moved to Community → Book requests. */}
 
                   {/* 30 Sep: the vertical side-rail slogan is gone — it floated over the new Library window. */}
