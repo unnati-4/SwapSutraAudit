@@ -17119,7 +17119,7 @@ function eventRegistrationReminderDateKey_(value) {
   }
   const raw = String(value || '').trim();
   if (!raw) return '';
-  const iso = raw.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})$/);
+  const iso = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
   if (iso) return iso[1] + '-' + ('0' + iso[2]).slice(-2) + '-' + ('0' + iso[3]).slice(-2);
   const parsed = new Date(raw);
   if (isNaN(parsed.getTime())) return '';
@@ -17152,7 +17152,7 @@ function eventReminderNames_() {
   rows.slice(1).forEach(function(row) {
     const email = normalizeEmail(row[emailIdx]);
     const name = String(row[nameIdx] || '').trim();
-    if (email && name && !names[email]) names[email] = name.split(/\\s+/)[0];
+    if (email && name && !names[email]) names[email] = name.split(/\s+/)[0];
   });
   return names;
 }
