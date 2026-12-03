@@ -17059,7 +17059,8 @@ function installGrowthTriggers() {
     runTrialConversionSequence: true,
     runWeeklyShelfDigest: true,
     runCirculationSla: true,
-    runDailyEngagementPush: true
+    runDailyEngagementPush: true,
+    runEventRegistrationReminders: true
   };
   const existing = ScriptApp.getProjectTriggers();
   existing.forEach(t => {
@@ -17079,6 +17080,8 @@ function installGrowthTriggers() {
   // Daily book updates: runs hourly, sends only in the slot hours (IST
   // 9 / 13 / 18 / 21 by default), once per slot per day.
   ScriptApp.newTrigger('runDailyEngagementPush').timeBased().everyHours(1).create();
+  // Invite eligible members who have not registered for each event yet.
+  ScriptApp.newTrigger('runEventRegistrationReminders').timeBased().everyDays(1).atHour(10).create();
 
   return {
     success: true,
@@ -17087,9 +17090,226 @@ function installGrowthTriggers() {
       'runTrialConversionSequence (daily, 09:00)',
       'runWeeklyShelfDigest (Sundays, 10:00)',
       'runCirculationSla (daily, 11:00)',
-      'runDailyEngagementPush (hourly; sends at 9, 13, 18, 21 IST)'
+      'runDailyEngagementPush (hourly; sends at 9, 13, 18, 21 IST)',
+      'runEventRegistrationReminders (daily, 10:00)'
     ]
   };
+}
+
+// =====================================================================
+// EVENT REGISTRATION REMINDERS
+// ---------------------------------------------------------------------
+// Sends a warm, event-specific note to approved members who have not
+// registered yet. Run once daily; successful sends are logged per event,
+// recipient, and reminder stage so repeat executions do not duplicate mail.
+// Re-run installGrowthTriggers() once after deployment to install the timer.
+// =====================================================================
+
+function eventRegistrationReminderLog_() {
+  const headers = ["Timestamp", "EventID", "EventName", "Email", "DaysBefore", "Status", "Error"];
+  const sheet = getOrCreateSheet('EventRegistrationReminderLog', headers);
+  ensureSheetHeaders(sheet, headers);
+  return { sheet: sheet, headers: sheet.getDataRange().getValues()[0] };
+}
+
+function eventRegistrationReminderDateKey_(value) {
+  const tz = Session.getScriptTimeZone() || 'Asia/Kolkata';
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, tz, 'yyyy-MM-dd');
+  }
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const iso = raw.match(/^(\\d{4})[-/](\\d{1,2})[-/](\\d{1,2})$/);
+  if (iso) return iso[1] + '-' + ('0' + iso[2]).slice(-2) + '-' + ('0' + iso[3]).slice(-2);
+  const parsed = new Date(raw);
+  if (isNaN(parsed.getTime())) return '';
+  return Utilities.formatDate(parsed, tz, 'yyyy-MM-dd');
+}
+
+function eventReminderDaysBetween_(fromKey, toKey) {
+  const from = fromKey.split('-').map(Number);
+  const to = toKey.split('-').map(Number);
+  const fromUtc = Date.UTC(from[0], from[1] - 1, from[2]);
+  const toUtc = Date.UTC(to[0], to[1] - 1, to[2]);
+  return Math.round((toUtc - fromUtc) / 86400000);
+}
+
+function eventReminderEscapeHtml_(value) {
+  return String(value || '').replace(/[&<>"']/g, function(ch) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
+  });
+}
+
+function eventReminderNames_() {
+  const sheet = getOrCreateSheet('NewsletterSubscribers', []);
+  const rows = sheet.getDataRange().getValues();
+  const names = {};
+  if (rows.length <= 1) return names;
+  const headers = rows[0];
+  const emailIdx = findHeaderIndex(headers, ['email', 'useremail', 'subscriberemail']);
+  const nameIdx = findHeaderIndex(headers, ['name', 'fullname', 'displayname']);
+  if (emailIdx === -1 || nameIdx === -1) return names;
+  rows.slice(1).forEach(function(row) {
+    const email = normalizeEmail(row[emailIdx]);
+    const name = String(row[nameIdx] || '').trim();
+    if (email && name && !names[email]) names[email] = name.split(/\\s+/)[0];
+  });
+  return names;
+}
+
+function eventRegistrationReminderMessage_(event, daysBefore, email, firstName) {
+  const eventTitle = String(event.title || 'SwapSutra community event');
+  const safeTitle = eventReminderEscapeHtml_(eventTitle);
+  const isOpenMic = String(event.category || '').trim().toLowerCase() === 'open mic';
+  const greeting = firstName ? 'Hi ' + eventReminderEscapeHtml_(firstName) + ',' : 'Hi there,';
+  let subject, headline, preheader, letter;
+
+  if (daysBefore === 7) {
+    subject = 'A week from now: ' + eventTitle;
+    headline = 'A week from now';
+    preheader = 'A small note about a gathering you might enjoy.';
+    letter = 'I wanted to write early, while there is still time to decide whether this is your kind of gathering. ' +
+      'SwapSutra’s ' + safeTitle + ' is a week away. ' +
+      (isOpenMic
+        ? 'You can come simply to listen, or take the speaker’s place and share a poem of your own.'
+        : 'If you have been meaning to join us, there is still time to save a place.');
+  } else if (daysBefore === 3) {
+    subject = 'Three days until we meet';
+    headline = 'Three days to go';
+    preheader = 'The gathering is close, and there is still room to join.';
+    letter = 'Just leaving you a little note: SwapSutra’s ' + safeTitle + ' is three days away. ' +
+      (isOpenMic
+        ? 'There will be room for listeners and readers alike. If you would like to speak, we will ask for your poem draft when you register.'
+        : 'If the date works for you, we would be glad to have you with us.');
+  } else {
+    subject = 'A small note for tomorrow';
+    headline = 'Tomorrow, if you can make it';
+    preheader = 'A gentle last note before the gathering.';
+    letter = 'Tomorrow is the day. SwapSutra’s ' + safeTitle + ' is nearly here, and I thought I would leave you one last note in case you were still deciding. ' +
+      (isOpenMic
+        ? 'You are welcome to come and listen; if you would like to read, choose the speaker option and share your draft.'
+        : 'If you would like to join us, registration is still open.');
+  }
+
+  const eventDate = eventReminderEscapeHtml_(event.date || 'Date to be announced');
+  const startTime = eventReminderEscapeHtml_(event.startTime || '');
+  const platform = eventReminderEscapeHtml_(event.platform || '');
+  const details = '<p style="margin:26px 0;padding:18px 20px;background:#F3EBDD;border-radius:12px;line-height:1.8;">' +
+    '<strong>' + safeTitle + '</strong><br>' + eventDate +
+    (startTime ? '<br>' + startTime : '') +
+    (platform ? '<br>' + platform : '') + '</p>';
+  const unsubscribeUrl = newsletterUnsubscribeUrl(email);
+  const content = '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">' +
+    eventReminderEscapeHtml_(preheader) + '</div>' +
+    '<p>' + greeting + '</p><p>' + letter + '</p>' + details +
+    '<p>I hope the evening finds its way to you.</p>' +
+    '<p>Warmly,<br>Unnati<br>SwapSutra</p>' +
+    '<p style="font-size:11px;color:#8C7861;margin-top:32px;">You’re receiving this as a SwapSutra member. ' +
+    '<a href="' + eventReminderEscapeHtml_(unsubscribeUrl) + '" style="color:#8C7861;">Unsubscribe from community letters</a>.</p>';
+  const body = greeting + '\n\n' + letter + '\n\n' + eventTitle + '\n' + eventDate +
+    (startTime ? '\n' + event.startTime : '') + (platform ? '\n' + event.platform : '') +
+    '\n\nIf you would like to join us, register here: ' + BASE_APP_URL + '/events' +
+    '\n\nWarmly,\nUnnati\nSwapSutra\n\nUnsubscribe: ' + unsubscribeUrl;
+
+  return {
+    subject: subject,
+    body: body,
+    htmlBody: getBrandedEmailTemplate(headline, content, BASE_APP_URL + '/events', 'See the event & register')
+  };
+}
+
+function runEventRegistrationReminders() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return { success: false, message: 'Another event reminder run is already in progress.' };
+  const result = { success: true, eventsChecked: 0, remindersSent: 0, alreadyRegistered: 0, noRecipients: 0, failures: 0 };
+  try {
+    const timezone = Session.getScriptTimeZone() || 'Asia/Kolkata';
+    const todayKey = Utilities.formatDate(new Date(), timezone, 'yyyy-MM-dd');
+    const eventSheet = getOrCreateSheet('EventMaster', []);
+    const eventRows = eventSheet.getDataRange().getValues();
+    if (eventRows.length <= 1) return result;
+    const eventHeaders = eventRows[0];
+    const eventIdIdx = eventHeaders.indexOf('EventID');
+    const titleIdx = eventHeaders.indexOf('Title');
+    const dateIdx = eventHeaders.indexOf('Date');
+    const statusIdx = eventHeaders.indexOf('Status');
+    const openIdx = eventHeaders.indexOf('RegistrationOpen');
+    if (eventIdIdx === -1 || dateIdx === -1) return { success: false, message: 'EventMaster is missing EventID or Date.' };
+
+    const registrationSheet = getOrCreateSheet('EventRegistrations', []);
+    const registrationRows = registrationSheet.getDataRange().getValues();
+    const registrationHeaders = registrationRows[0] || [];
+    const registrationEventIdx = registrationHeaders.indexOf('EventID');
+    const registrationEmailIdx = registrationHeaders.indexOf('Email');
+    const registeredByEvent = {};
+    if (registrationEventIdx !== -1 && registrationEmailIdx !== -1) {
+      registrationRows.slice(1).forEach(function(row) {
+        const eventId = String(row[registrationEventIdx] || '');
+        const email = normalizeEmail(row[registrationEmailIdx]);
+        if (!eventId || !email) return;
+        if (!registeredByEvent[eventId]) registeredByEvent[eventId] = new Set();
+        registeredByEvent[eventId].add(email);
+      });
+    }
+
+    const logInfo = eventRegistrationReminderLog_();
+    const logRows = logInfo.sheet.getDataRange().getValues();
+    const logHeaders = logRows[0] || [];
+    const logEventIdx = logHeaders.indexOf('EventID');
+    const logEmailIdx = logHeaders.indexOf('Email');
+    const logDaysIdx = logHeaders.indexOf('DaysBefore');
+    const logStatusIdx = logHeaders.indexOf('Status');
+    const sentKeys = new Set();
+    logRows.slice(1).forEach(function(row) {
+      if (String(row[logStatusIdx] || '').toLowerCase() !== 'sent') return;
+      sentKeys.add(String(row[logEventIdx] || '') + '|' + normalizeEmail(row[logEmailIdx]) + '|' + String(row[logDaysIdx] || ''));
+    });
+
+    // Member-only newsletter recipients already respect the account's unsubscribe choice.
+    const recipients = getNewsletterRecipientResult({ audience: 'approved members' }).recipients;
+    if (!recipients.length) return Object.assign(result, { noRecipients: 1 });
+    const names = eventReminderNames_();
+
+    eventRows.slice(1).forEach(function(row) {
+      const eventId = String(row[eventIdIdx] || '');
+      if (!eventId) return;
+      result.eventsChecked++;
+      const event = {};
+      eventHeaders.forEach(function(header, i) { event[mapHeaderToKey(header)] = row[i]; });
+      const status = String(statusIdx === -1 ? '' : row[statusIdx] || '').trim().toLowerCase();
+      if (!['upcoming', 'scheduled', 'live', 'active', 'published'].includes(status)) return;
+      if (openIdx !== -1 && ['false', 'no', '0', 'closed', 'off'].includes(String(row[openIdx] || '').trim().toLowerCase())) return;
+      const eventDateKey = eventRegistrationReminderDateKey_(row[dateIdx]);
+      if (!eventDateKey) return;
+      const daysBefore = eventReminderDaysBetween_(todayKey, eventDateKey);
+      if (![7, 3, 1].includes(daysBefore)) return;
+
+      const registered = registeredByEvent[eventId] || new Set();
+      recipients.forEach(function(rawEmail) {
+        const email = normalizeEmail(rawEmail);
+        if (!email || registered.has(email)) {
+          result.alreadyRegistered++;
+          return;
+        }
+        const key = eventId + '|' + email + '|' + daysBefore;
+        if (sentKeys.has(key)) return;
+        try {
+          const message = eventRegistrationReminderMessage_(event, daysBefore, email, names[email] || '');
+          sendSwapSutraEmail({ to: email, subject: message.subject, body: message.body, htmlBody: message.htmlBody });
+          logInfo.sheet.appendRow([new Date(), eventId, event.title || '', email, daysBefore, 'Sent', '']);
+          sentKeys.add(key);
+          result.remindersSent++;
+        } catch (err) {
+          logInfo.sheet.appendRow([new Date(), eventId, event.title || '', email, daysBefore, 'Failed', String(err && err.message || err)]);
+          result.failures++;
+          Logger.log('Event registration reminder failed for ' + email + ' / ' + eventId + ': ' + err);
+        }
+      });
+    });
+    return result;
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // =====================================================================
