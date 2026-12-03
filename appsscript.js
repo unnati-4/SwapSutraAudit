@@ -9588,7 +9588,18 @@ function registerEvent(data) {
   const registrationTypeIdx = headers.indexOf('RegistrationType');
   const lastAttemptIdx = headers.indexOf('LastAttemptAt');
   const registrationType = String(data.registrationType || '').trim().toLowerCase();
-  const eventCategory = String(data.eventCategory || '').trim();
+  let eventCategory = String(data.eventCategory || '').trim();
+  try {
+    const eventSheet = getOrCreateSheet('EventMaster', ["EventID", "Category"]);
+    ensureSheetHeaders(eventSheet, ["EventID", "Category"]);
+    const eventRows = eventSheet.getDataRange().getValues();
+    const eventIdColumn = eventRows[0].indexOf('EventID');
+    const categoryColumn = eventRows[0].indexOf('Category');
+    const matchingEvent = eventRows.slice(1).find(row => String(row[eventIdColumn] || '') === String(data.eventId || ''));
+    if (matchingEvent && categoryColumn !== -1) eventCategory = String(matchingEvent[categoryColumn] || eventCategory).trim();
+  } catch (e) {
+    Logger.log("Could not verify event category during registration: " + e.toString());
+  }
   const isOpenMic = eventCategory.toLowerCase() === 'open mic';
 
   if (isOpenMic && !['audience', 'speaker'].includes(registrationType)) {
