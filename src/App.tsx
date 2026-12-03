@@ -4493,6 +4493,7 @@ const ManagementConsole = memo(() => {
   const [standardFeeDraft, setStandardFeeDraft] = useState('49');
   const emptyEventForm = {
     title: '',
+    category: 'Reader Circle',
     tagline: '',
     description: '',
     date: '',
@@ -4854,6 +4855,7 @@ const ManagementConsole = memo(() => {
       ...emptyEventForm,
       ...event,
       title: event.title || '',
+      category: event.category || 'Reader Circle',
       tagline: event.tagline || '',
       description: event.description || '',
       date: event.date || '',
@@ -5345,6 +5347,13 @@ const ManagementConsole = memo(() => {
               </div>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <input required className="input-classic bg-[var(--input-bg)]" placeholder="Event title" value={eventForm.title} onChange={e => setEventForm({...eventForm, title: e.target.value})} />
+                <select className="input-classic bg-[var(--input-bg)]" aria-label="Event category" value={eventForm.category} onChange={e => setEventForm({...eventForm, category: e.target.value})}>
+                  <option value="Reader Circle">Reader Circle</option>
+                  <option value="Open Mic">Open Mic</option>
+                  <option value="Community Meetup">Community Meetup</option>
+                  <option value="Workshop">Workshop</option>
+                  <option value="Other">Other</option>
+                </select>
                 <input className="input-classic bg-[var(--input-bg)]" placeholder="Tagline" value={eventForm.tagline} onChange={e => setEventForm({...eventForm, tagline: e.target.value})} />
                 <input required className="input-classic bg-[var(--input-bg)]" placeholder="Date" value={eventForm.date} onChange={e => setEventForm({...eventForm, date: e.target.value})} />
                 <input required className="input-classic bg-[var(--input-bg)]" placeholder="Start time" value={eventForm.startTime} onChange={e => setEventForm({...eventForm, startTime: e.target.value})} />
@@ -7680,9 +7689,13 @@ export default function App() {
     genres: [] as string[],
     whyJoin: '',
     agreeUpdates: true,
-    eventId: ''
+    eventId: '',
+    registrationType: '',
+    poemTitle: '',
+    poemDraft: ''
   });
   const [eventRegistered, setEventRegistered] = useState(false);
+  const isOpenMicRegistration = String(registeringFor?.category || '').trim().toLowerCase() === 'open mic';
 
   // Event Notify State
   const [showNotifyModal, setShowNotifyModal] = useState(false);
@@ -9305,8 +9318,17 @@ export default function App() {
     e.preventDefault();
     
     // Validation
-    if (!eventForm.name || !eventForm.email || !eventForm.phone || !eventForm.city || !eventForm.readerType || !eventForm.booksAvailable || !eventForm.bookCount || eventForm.genres.length === 0 || !eventForm.whyJoin) {
-      setErrorMessage('Please fill all required fields and select at least one genre.');
+    const missingOpenMicDetails = isOpenMicRegistration && (
+      !eventForm.registrationType ||
+      (eventForm.registrationType === 'speaker' && (!eventForm.poemTitle?.trim() || !eventForm.poemDraft?.trim()))
+    );
+    const missingReaderCircleDetails = !isOpenMicRegistration && (
+      !eventForm.readerType || !eventForm.booksAvailable || !eventForm.bookCount || eventForm.genres.length === 0 || !eventForm.whyJoin
+    );
+    if (!eventForm.name || !eventForm.email || !eventForm.phone || !eventForm.city || missingOpenMicDetails || missingReaderCircleDetails) {
+      setErrorMessage(isOpenMicRegistration
+        ? 'Choose Audience or Speaker. Speakers must include a poem title and draft.'
+        : 'Please fill all required fields and select at least one genre.');
       return;
     }
 
@@ -9326,6 +9348,10 @@ export default function App() {
           email: eventForm.email,
           phone: eventForm.phone,
           city: eventForm.city,
+          eventCategory: registeringFor?.category || 'Reader Circle',
+          registrationType: isOpenMicRegistration ? eventForm.registrationType : '',
+          poemTitle: isOpenMicRegistration && eventForm.registrationType === 'speaker' ? eventForm.poemTitle : '',
+          poemDraft: isOpenMicRegistration && eventForm.registrationType === 'speaker' ? eventForm.poemDraft : '',
           readerType: eventForm.readerType,
           booksAvailable: eventForm.booksAvailable,
           bookCount: eventForm.bookCount,
@@ -15072,10 +15098,54 @@ export default function App() {
                           />
                         </div>
 
-                        <div className="space-y-2">
+                        {isOpenMicRegistration && (
+                          <div className="space-y-4 md:col-span-2">
+                            <div className="space-y-2">
+                              <label className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text ml-2">How would you like to join? *</label>
+                              <select
+                                required
+                                className="w-full bg-[var(--bg-page)]/50 border border-brand-border rounded-2xl px-6 py-4 text-[var(--text-primary)] text-sm focus:bg-[var(--bg-surface)] outline-none transition-all appearance-none"
+                                value={eventForm.registrationType}
+                                onChange={(e) => setEventForm({...eventForm, registrationType: e.target.value, poemTitle: '', poemDraft: ''})}
+                              >
+                                <option value="">Choose your place</option>
+                                <option value="audience">Audience — I’m here to listen</option>
+                                <option value="speaker">Speaker — I’d like to perform</option>
+                              </select>
+                            </div>
+                            {eventForm.registrationType === 'speaker' && (
+                              <div className="grid grid-cols-1 gap-4">
+                                <div className="space-y-2">
+                                  <label className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text ml-2">Poem title *</label>
+                                  <input
+                                    required
+                                    className="w-full bg-[var(--bg-page)]/50 border border-brand-border rounded-2xl px-6 py-4 text-[var(--text-primary)] text-sm focus:bg-[var(--bg-surface)] outline-none transition-all"
+                                    placeholder="Title of your poem"
+                                    value={eventForm.poemTitle}
+                                    onChange={(e) => setEventForm({...eventForm, poemTitle: e.target.value})}
+                                  />
+                                </div>
+                                <div className="space-y-2">
+                                  <label className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text ml-2">Poem draft *</label>
+                                  <textarea
+                                    required
+                                    maxLength={10000}
+                                    rows={8}
+                                    className="w-full bg-[var(--bg-page)]/50 border border-brand-border rounded-[24px] px-6 py-4 text-[var(--text-primary)] text-sm focus:bg-[var(--bg-surface)] outline-none transition-all resize-y"
+                                    placeholder="Paste your poem draft here."
+                                    value={eventForm.poemDraft}
+                                    onChange={(e) => setEventForm({...eventForm, poemDraft: e.target.value})}
+                                  />
+                                  <p className="text-2xs text-[var(--text-secondary)]">Please share the version you plan to read. Up to 10,000 characters.</p>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        <div className={"space-y-2 " + (isOpenMicRegistration ? "hidden" : "")}>
                         <label className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text ml-2">What kind of reader are you? *</label>
                         <select 
-                          required
+                          required={!isOpenMicRegistration}
                           className="w-full bg-[var(--bg-page)]/50 border border-brand-border rounded-2xl px-6 py-4 text-[var(--text-primary)] text-sm focus:bg-[var(--bg-surface)] outline-none transition-all appearance-none"
                           value={eventForm.readerType}
                           onChange={(e) => setEventForm({...eventForm, readerType: e.target.value})}
@@ -15089,10 +15159,10 @@ export default function App() {
                         </select>
                       </div>
 
-                      <div className="space-y-2">
+                      <div className={"space-y-2 " + (isOpenMicRegistration ? "hidden" : "")}>
                         <label className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text ml-2">Do you have books for swapping? *</label>
                         <select 
-                          required
+                          required={!isOpenMicRegistration}
                           className="w-full bg-[var(--bg-page)]/50 border border-brand-border rounded-2xl px-6 py-4 text-[var(--text-primary)] text-sm focus:bg-[var(--bg-surface)] outline-none transition-all appearance-none"
                           value={eventForm.booksAvailable}
                           onChange={(e) => setEventForm({...eventForm, booksAvailable: e.target.value})}
@@ -15104,10 +15174,10 @@ export default function App() {
                         </select>
                       </div>
 
-                      <div className="space-y-2">
+                      <div className={"space-y-2 " + (isOpenMicRegistration ? "hidden" : "")}>
                         <label className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text ml-2">Approx book count for swapping *</label>
                         <input 
-                          required
+                          required={!isOpenMicRegistration}
                           type="number"
                           placeholder="e.g. 5"
                           className="w-full bg-[var(--bg-page)]/50 border border-brand-border rounded-2xl px-6 py-4 text-[var(--text-primary)] text-sm focus:bg-[var(--bg-surface)] outline-none transition-all"
@@ -15117,7 +15187,7 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="space-y-4">
+                    <div className={"space-y-4 " + (isOpenMicRegistration ? "hidden" : "")}>
                       <label className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text ml-2">Preferred Genres *</label>
                       <div className="flex flex-wrap gap-3">
                         {['Literary Fiction', 'Philosophy', 'Science', 'Classic Literature', 'Business', 'Poetry', 'Spirituality', 'Psychology', 'Memoirs', 'Art & Design'].map(genre => (
@@ -15143,12 +15213,12 @@ export default function App() {
                     </div>
 
                     <div className="space-y-2">
-                        <label className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text ml-2">Why would you like to join the circle? *</label>
+                        <label className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text ml-2">{isOpenMicRegistration ? 'Anything else you’d like us to know?' : 'Why would you like to join the circle? *'}</label>
                         <textarea 
-                          required 
+                          required={!isOpenMicRegistration}
                           rows={4}
                           className="w-full bg-[var(--bg-page)]/50 border border-brand-border rounded-[24px] px-6 py-4 text-[var(--text-primary)] text-sm focus:bg-[var(--bg-surface)] outline-none transition-all resize-none"
-                          placeholder="Tell us what you hope to find or share..."
+                          placeholder={isOpenMicRegistration ? 'Optional note for the organisers' : 'Tell us what you hope to find or share...'}
                           value={eventForm.whyJoin}
                           onChange={(e) => setEventForm({...eventForm, whyJoin: e.target.value})}
                         />
@@ -15172,7 +15242,7 @@ export default function App() {
                       disabled={submitting}
                       className="w-full btn-primary !py-5 uppercase text-xs tracking-eyebrow font-black group relative overflow-hidden"
                     >
-                      <span className="relative z-10">{submitting ? 'Archiving Registration...' : 'Secure My Founding Seat'}</span>
+                      <span className="relative z-10">{submitting ? 'Sending Registration...' : isOpenMicRegistration ? (eventForm.registrationType === 'speaker' ? 'Submit Speaker Application' : 'Reserve My Audience Seat') : 'Secure My Founding Seat'}</span>
                       <motion.div 
                         className="absolute inset-0 bg-brand-gold/20"
                         initial={{ x: '-100%' }}
@@ -15229,6 +15299,7 @@ export default function App() {
                            <div className="p-8 space-y-6">
                               <div className="space-y-4">
                                 <div className="space-y-1">
+                                  {ev.category && <span className="inline-flex rounded-full border border-brand-gold/25 bg-brand-gold/10 px-3 py-1 text-2xs font-bold uppercase tracking-widest text-brand-gold-text">{ev.category}</span>}
                                   <h3 className="text-2xl font-serif text-[var(--text-primary)] group-hover:text-brand-gold-text transition-colors">{ev.title}</h3>
                                   {ev.tagline && (
                                     <p className="text-2xs font-bold text-brand-gold-text uppercase tracking-widest">{ev.tagline}</p>
@@ -15296,7 +15367,18 @@ export default function App() {
                                       // (salon/workshop/masterclass). Membership is free now, so any
                                       // member may register.
                                       setRegisteringFor(ev);
-                                      setEventForm({...eventForm, eventId: ev.eventId});
+                                      setEventForm({
+                                        ...eventForm,
+                                        eventId: ev.eventId,
+                                        registrationType: '',
+                                        poemTitle: '',
+                                        poemDraft: '',
+                                        readerType: '',
+                                        booksAvailable: '',
+                                        bookCount: '',
+                                        genres: [],
+                                        whyJoin: ''
+                                      });
                                       setEventRegistered(false);
                                     }}
                                     className={`w-full btn-primary !py-4 uppercase text-2xs tracking-widest font-black shadow-lg ${!ev.registrationOpen ? 'opacity-50 grayscale cursor-not-allowed' : ''}`}
