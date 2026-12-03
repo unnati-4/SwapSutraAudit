@@ -17081,7 +17081,7 @@ function installGrowthTriggers() {
   // 9 / 13 / 18 / 21 by default), once per slot per day.
   ScriptApp.newTrigger('runDailyEngagementPush').timeBased().everyHours(1).create();
   // Invite eligible members who have not registered for each event yet.
-  ScriptApp.newTrigger('runEventRegistrationReminders').timeBased().everyDays(1).atHour(10).create();
+  ScriptApp.newTrigger('runEventRegistrationReminders').timeBased().everyDays(1).atHour(10).inTimezone('Asia/Kolkata').create();
 
   return {
     success: true,
@@ -17113,7 +17113,7 @@ function eventRegistrationReminderLog_() {
 }
 
 function eventRegistrationReminderDateKey_(value) {
-  const tz = Session.getScriptTimeZone() || 'Asia/Kolkata';
+  const tz = 'Asia/Kolkata';
   if (value instanceof Date && !isNaN(value.getTime())) {
     return Utilities.formatDate(value, tz, 'yyyy-MM-dd');
   }
@@ -17223,7 +17223,7 @@ function runEventRegistrationReminders() {
   if (!lock.tryLock(30000)) return { success: false, message: 'Another event reminder run is already in progress.' };
   const result = { success: true, eventsChecked: 0, remindersSent: 0, alreadyRegistered: 0, noRecipients: 0, failures: 0 };
   try {
-    const timezone = Session.getScriptTimeZone() || 'Asia/Kolkata';
+    const timezone = 'Asia/Kolkata';
     const todayKey = Utilities.formatDate(new Date(), timezone, 'yyyy-MM-dd');
     const eventSheet = getOrCreateSheet('EventMaster', []);
     const eventRows = eventSheet.getDataRange().getValues();
