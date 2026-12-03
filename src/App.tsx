@@ -15048,13 +15048,25 @@ export default function App() {
                       </div>
                       <div className="space-y-4">
                         <h3 className="text-4xl font-serif text-[var(--text-primary)]">Registration Confirmed!</h3>
+                        {isOpenMicRegistration && <p className="text-[var(--text-secondary)] italic max-w-md mx-auto">You’re registered as {eventForm.registrationType === 'speaker' ? 'a Speaker' : 'Audience'}.</p>}
                         <p className="text-[var(--text-secondary)] italic max-w-md mx-auto">“A book is a legacy passed from one soul to another.”</p>
                       </div>
                       <p className="text-[var(--text-secondary)] text-sm">Check your inbox for a personalized thank you letter.</p>
                       <button onClick={() => setRegisteringFor(null)} className="btn-primary px-12 py-4 uppercase text-2xs tracking-widest font-black">Close</button>
                     </motion.div>
+                  ) : isOpenMicRegistration && !eventForm.registrationType ? (
+                    <div className="space-y-8 py-8 text-center">
+                      <p className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text">Choose how you’d like to join</p>
+                      <h3 className="font-serif text-3xl text-[var(--text-primary)]">Take the mic or enjoy the poems.</h3>
+                      <p className="mx-auto max-w-lg text-sm leading-relaxed text-[var(--text-secondary)]">You can register as an audience member or apply to speak. Speakers will be asked for a poem draft.</p>
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <button type="button" onClick={() => setEventForm({...eventForm, registrationType: 'audience', poemTitle: '', poemDraft: ''})} className="btn-primary !py-5 text-2xs font-black uppercase tracking-widest">Register as Audience</button>
+                        <button type="button" onClick={() => setEventForm({...eventForm, registrationType: 'speaker', poemTitle: '', poemDraft: ''})} className="btn-outline !py-5 text-2xs font-black uppercase tracking-widest">Register as Speaker</button>
+                      </div>
+                    </div>
                   ) : (
                     <form onSubmit={handleEventRegistration} className="space-y-8">
+                      <p className="rounded-2xl border border-brand-gold/20 bg-brand-gold/10 px-5 py-4 text-center text-xs text-[var(--text-secondary)]">SwapSutra membership isn’t required. Members’ saved details are filled in automatically; guests can enter their details below.</p>
                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div className="space-y-2">
                           <label className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text ml-2">Full Name *</label>
@@ -15100,18 +15112,12 @@ export default function App() {
 
                         {isOpenMicRegistration && (
                           <div className="space-y-4 md:col-span-2">
-                            <div className="space-y-2">
-                              <label className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text ml-2">How would you like to join? *</label>
-                              <select
-                                required
-                                className="w-full bg-[var(--bg-page)]/50 border border-brand-border rounded-2xl px-6 py-4 text-[var(--text-primary)] text-sm focus:bg-[var(--bg-surface)] outline-none transition-all appearance-none"
-                                value={eventForm.registrationType}
-                                onChange={(e) => setEventForm({...eventForm, registrationType: e.target.value, poemTitle: '', poemDraft: ''})}
-                              >
-                                <option value="">Choose your place</option>
-                                <option value="audience">Audience — I’m here to listen</option>
-                                <option value="speaker">Speaker — I’d like to perform</option>
-                              </select>
+                            <div className="flex items-center justify-between gap-4 rounded-2xl border border-brand-border bg-[var(--bg-page)]/50 px-5 py-4">
+                              <div>
+                                <p className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text">Registering as</p>
+                                <p className="mt-1 text-sm font-semibold text-[var(--text-primary)]">{eventForm.registrationType === 'speaker' ? 'Speaker' : 'Audience'}</p>
+                              </div>
+                              <button type="button" onClick={() => setEventForm({...eventForm, registrationType: '', poemTitle: '', poemDraft: ''})} className="text-2xs font-bold uppercase tracking-widest text-brand-gold-text underline underline-offset-4">Change</button>
                             </div>
                             {eventForm.registrationType === 'speaker' && (
                               <div className="grid grid-cols-1 gap-4">
@@ -15367,8 +15373,14 @@ export default function App() {
                                       // (salon/workshop/masterclass). Membership is free now, so any
                                       // member may register.
                                       setRegisteringFor(ev);
+                                      const savedProfile = activeSubscription || (profileData as any)?.subscription || {};
+                                      const signedIn = Boolean(activeUserEmail);
                                       setEventForm({
                                         ...eventForm,
+                                        name: signedIn ? (savedProfile.name || (profileData as any)?.profile?.name || '') : '',
+                                        email: signedIn ? (activeUserEmail || savedProfile.email || '') : '',
+                                        phone: signedIn ? (savedProfile.phone || (profileData as any)?.profile?.phone || '') : '',
+                                        city: signedIn ? (savedProfile.area || (profileData as any)?.profile?.city || (profileData as any)?.profile?.area || '') : '',
                                         eventId: ev.eventId,
                                         registrationType: '',
                                         poemTitle: '',
