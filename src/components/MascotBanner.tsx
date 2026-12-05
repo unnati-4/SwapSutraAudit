@@ -66,9 +66,29 @@ export default function MascotBanner({ mascot, slides, label, interval = 10000, 
   const [foxMessage, setFoxMessage] = useState('');
   const [foxTap, setFoxTap] = useState(0);
   const rootRef = useRef<HTMLElement>(null);
-  const timers = useRef<number[]>([]);
-  const later = (fn: () => void, ms: number) => { timers.current.push(window.setTimeout(fn, ms)); };
-  useEffect(() => () => { timers.current.forEach((t) => window.clearTimeout(t)); }, []);
+  const timers = useRef(new Set<number>());
+  const [pageVisible, setPageVisible] = useState(() => !document.hidden);
+  const [inView, setInView] = useState(false);
+  const later = (fn: () => void, ms: number) => {
+    const timer = window.setTimeout(() => { timers.current.delete(timer); fn(); }, ms);
+    timers.current.add(timer);
+  };
+  useEffect(() => {
+    const update = () => setPageVisible(!document.hidden);
+    document.addEventListener('visibilitychange', update);
+    update();
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  const hasSlides = slides.length > 0;
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') { setInView(true); return; }
+    const observer = new IntersectionObserver(([entry]) => setInView(entry.isIntersecting));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasSlides]);
+  useEffect(() => () => { timers.current.forEach((t) => window.clearTimeout(t)); timers.current.clear(); }, []);
   useEffect(() => { if (i >= slides.length && slides.length) setI(0); }, [slides.length, i]);
 
   // The entrance starts when the banner first scrolls into view.
@@ -91,7 +111,7 @@ export default function MascotBanner({ mascot, slides, label, interval = 10000, 
 
   // Then: roll up, next slide, unroll.
   useEffect(() => {
-    if (phase !== 'show' || paused || slides.length < 2) return;
+    if (phase !== 'show' || paused || !pageVisible || !inView || slides.length < 2) return;
     const transitionMs = reduce ? 0 : 1450;
     const holdMs = Math.max(0, interval - transitionMs);
     const t = window.setTimeout(() => {
@@ -101,7 +121,7 @@ export default function MascotBanner({ mascot, slides, label, interval = 10000, 
       later(() => setPhase('show'), transitionMs);
     }, holdMs);
     return () => window.clearTimeout(t);
-  }, [phase, paused, slides.length, interval, reduce, i]);
+  }, [phase, paused, pageVisible, inView, slides.length, interval, reduce, i]);
 
   if (!slides.length) return null;
   const s = slides[Math.min(i, slides.length - 1)];
