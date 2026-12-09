@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { apiUrl } from '../../config/runtime';
 import type { MugProduct } from '../../types/mugs';
 import { formatInr } from './MugProductCard';
@@ -16,6 +16,8 @@ export default function MugPurchaseEnquiry({ open, product, onClose, defaults }:
 }) {
   const [form, setForm] = useState<PurchaseForm>({ ...empty, ...defaults });
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
+  sendingRef.current = sending;
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [doneId, setDoneId] = useState('');
@@ -28,7 +30,7 @@ export default function MugPurchaseEnquiry({ open, product, onClose, defaults }:
     setDoneId('');
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !sending) onClose(); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !sendingRef.current) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener('keydown', onKey); };
   }, [open, product?.id]);
