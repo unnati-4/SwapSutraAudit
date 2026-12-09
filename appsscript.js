@@ -502,6 +502,7 @@ const SESSION_EXEMPT_ACTIONS = {
   // custom mug idea (validated, rate-limited, honeypot) without an account.
   getMugProducts: true,
   submitCustomMugEnquiry: true,
+  submitMugPurchaseEnquiry: true,
   // Sponsored ads (9 Oct): shown to everyone; a click is only counted.
   getSponsoredAds: true,
   recordAdClick: true,
@@ -2526,6 +2527,7 @@ function doGetHandler_(e) {
     if (action === 'getMugProducts') return respondJson(getMugProducts());
     if (action === 'getAdminCustomMugEnquiries') return respondJson(getAdminCustomMugEnquiries(e.parameter || {}));
     if (action === 'getAdminMugProducts') return respondJson(getAdminMugProducts());
+    if (action === 'getAdminMugPurchaseEnquiries') return respondJson(getAdminMugPurchaseEnquiries());
     // Sponsored ads (9 Oct).
     if (action === 'getSponsoredAds') return respondJson(getSponsoredAds());
 
@@ -6354,6 +6356,7 @@ function doPostHandler_(e) {
     if (action === 'recordPushOpen') return respondJson(recordPushOpen(data));
     // Coffee mugs (30 Sep) — see the block at the end of the file.
     if (action === 'submitCustomMugEnquiry') return respondJson(submitCustomMugEnquiry(data));
+    if (action === 'submitMugPurchaseEnquiry') return respondJson(submitMugPurchaseEnquiry(data));
     if (action === 'getMugProducts') return respondJson(getMugProducts());
     if (action === 'getAdminCustomMugEnquiries') return respondJson(getAdminCustomMugEnquiries(data));
     if (action === 'updateCustomMugEnquiry') return respondJson(updateCustomMugEnquiry(data));
@@ -23329,7 +23332,7 @@ function sendDailyPushTest(data) {
 const MUG_PRODUCT_HEADERS = [
   'id', 'title', 'description', 'category', 'imageUrl', 'price', 'mrp', 'currency',
   'availability', 'sourceMarketplace', 'sourceUrl', 'affiliateUrl', 'vendor',
-  'rating', 'ratingCount', 'ratingSource', 'status', 'sortOrder', 'updatedAt'
+  'rating', 'ratingCount', 'ratingSource', 'status', 'sortOrder', 'updatedAt', 'salesMode'
 ];
 const MUG_CATEGORY_IDS = ['bookish', 'minimal', 'funny-reader', 'cafe-style', 'aesthetic', 'personalized'];
 
@@ -23403,6 +23406,8 @@ function saveMugProduct(data) {
   const money = function (n) { if (n === '' || n === null || n === undefined) return ''; n = Number(n); return isFinite(n) && n > 0 && n < 1000000 ? Math.round(n) : NaN; };
   const status = String(data.status || 'draft').toLowerCase();
   if (MUG_PRODUCT_STATUSES.indexOf(status) === -1) return { success: false, message: 'Unknown status.' };
+  const salesMode = String(data.salesMode || 'external').toLowerCase();
+  if (['external', 'enquiry'].indexOf(salesMode) === -1) return { success: false, message: 'Unknown purchase method.' };
 
   const title = mugText_(data.title, 120);
   const category = String(data.category || '').trim();
@@ -23414,7 +23419,7 @@ function saveMugProduct(data) {
   if (status !== 'removed') {
     if (!title) errors.title = 'Give the mug a name.';
     if (MUG_CATEGORY_IDS.indexOf(category) === -1) errors.category = 'Pick a category.';
-    if (!sourceUrl) errors.sourceUrl = 'Paste the product link (it must start with https://).';
+    if (salesMode === 'external' && !sourceUrl) errors.sourceUrl = 'Paste the product link (it must start with https://).';
     if (String(data.affiliateUrl || '').trim() && !affiliateUrl) errors.affiliateUrl = 'The affiliate link must start with https://.';
     if (String(data.imageUrl || '').trim() && !imageUrl) errors.imageUrl = 'The image link must start with https://.';
     if (price !== '' && isNaN(price)) errors.price = 'Price must be a number in rupees.';
@@ -23423,7 +23428,7 @@ function saveMugProduct(data) {
   }
   if (Object.keys(errors).length) return { success: false, errors: errors, message: 'Please fix the highlighted fields.' };
 
-  const marketplace = mugMarketplaceFromUrl_(sourceUrl) || mugText_(data.sourceMarketplace, 40);
+  const marketplace = salesMode === 'enquiry' ? '' : (mugMarketplaceFromUrl_(sourceUrl) || mugText_(data.sourceMarketplace, 40));
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -23454,8 +23459,9 @@ function saveMugProduct(data) {
       set('currency', 'INR');
       set('availability', mugText_(data.availability, 40));
       set('sourceMarketplace', marketplace);
-      set('sourceUrl', sourceUrl);
-      set('affiliateUrl', affiliateUrl);
+      set('sourceUrl', salesMode === 'enquiry' ? '' : sourceUrl);
+      set('affiliateUrl', salesMode === 'enquiry' ? '' : affiliateUrl);
+      set('salesMode', salesMode);
       set('vendor', mugText_(data.vendor, 60));
       set('sortOrder', Number(data.sortOrder) || 0);
       // Ratings are never typed in by hand: a number with no verifiable
@@ -23755,6 +23761,7 @@ function getMugProducts() {
         price: price, mrp: mrp && price && mrp > price ? mrp : null, currency: String(o.currency || 'INR'),
         availability: mugText_(o.availability, 40), sourceMarketplace: mugText_(o.sourceMarketplace, 40),
         sourceUrl: httpUrl(o.sourceUrl), affiliateUrl: httpUrl(o.affiliateUrl), vendor: mugText_(o.vendor, 60),
+        salesMode: String(o.salesMode || 'external').toLowerCase() === 'enquiry' ? 'enquiry' : 'external',
         rating: hasRating ? Math.round(rating * 10) / 10 : null, ratingCount: hasRating ? (Number(o.ratingCount) || null) : null,
         ratingSource: hasRating ? mugText_(o.ratingSource, 40) : '', sortOrder: Number(o.sortOrder) || 0
       };
@@ -23767,6 +23774,84 @@ function getMugProducts() {
 }
 
 
+
+/** Mug purchase enquiries: availability and prices are re-read from the live shelf. */
+const MUG_PURCHASE_ENQUIRY_HEADERS = [
+  'id', 'createdAt', 'productId', 'productTitle', 'unitPrice', 'quantity',
+  'name', 'email', 'phone', 'pincode', 'message', 'status', 'adminNotes', 'lastUpdatedAt'
+];
+function mugPurchaseEnquirySheet_() {
+  const sheet = getOrCreateSheet('MugPurchaseEnquiries', MUG_PURCHASE_ENQUIRY_HEADERS);
+  ensureSheetHeaders(sheet, MUG_PURCHASE_ENQUIRY_HEADERS);
+  return sheet;
+}
+function submitMugPurchaseEnquiry(data) {
+  try {
+    const d = data || {};
+    if (String(d.website || '').trim()) return { success: true, id: 'MUG-ENQUIRY-RECEIVED' };
+    const name = mugText_(d.name, 80);
+    const email = normalizeEmail(d.email || '');
+    const phoneRaw = String(d.phone || '').replace(/[\s().-]/g, '');
+    const phoneDigits = phoneRaw.replace(/^\+?91/, '').replace(/^0/, '');
+    const phone = /^[6-9]\d{9}$/.test(phoneDigits) ? phoneDigits : '';
+    const productId = mugText_(d.productId, 80);
+    const quantity = Number(d.quantity);
+    const pincode = String(d.pincode || '').trim();
+    const message = mugText_(d.message, 500);
+    const errors = {};
+    if (name.length < 2) errors.name = 'Please enter your name.';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) errors.email = 'Please enter a valid email address.';
+    if (!phone) errors.phone = 'Please enter a valid 10-digit Indian mobile number.';
+    if (!productId) errors.productId = 'Please select a mug.';
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) errors.quantity = 'Choose a quantity from 1 to 50.';
+    if (!/^[1-9]\d{5}$/.test(pincode)) errors.pincode = 'Please enter a valid 6-digit pincode.';
+    if (message.length > 500) errors.message = 'Please keep your note under 500 characters.';
+    if (Object.keys(errors).length) return { success: false, error: 'VALIDATION', message: 'Please check the highlighted fields.', fieldErrors: errors };
+    const products = getMugProducts();
+    const product = (products.items || []).find(function (item) { return item.id === productId; });
+    if (!product || product.salesMode !== 'enquiry') return { success: false, error: 'PRODUCT_UNAVAILABLE', message: 'This mug is no longer open for enquiries. Please refresh the shelf.' };
+    try {
+      const cache = CacheService.getScriptCache();
+      const key = 'mug_buy_' + email.replace(/[^a-z0-9]/g, '').slice(0, 60);
+      const mine = Number(cache.get(key) || 0);
+      if (mine >= 5) return { success: false, error: 'RATE_LIMITED', message: 'We have received several enquiries from you. Please try again in an hour.' };
+      cache.put(key, String(mine + 1), 3600);
+    } catch (e) { /* rate limit is a courtesy, not a gate */ }
+    const now = new Date();
+    const id = 'MUGQ-' + Utilities.formatDate(now, 'Asia/Kolkata', 'yyyyMMdd') + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 5).toUpperCase();
+    const row = { id: id, createdAt: now, productId: product.id, productTitle: product.title, unitPrice: product.price || '', quantity: quantity, name: name, email: email, phone: phone, pincode: pincode, message: message, status: 'new', adminNotes: '', lastUpdatedAt: now };
+    const sheet = mugPurchaseEnquirySheet_();
+    const headers = sheet.getDataRange().getValues()[0].map(function (h) { return String(h).trim(); });
+    sheet.appendRow(headers.map(function (h) { return row[h] === undefined ? '' : row[h]; }));
+    const owner = String(PropertiesService.getScriptProperties().getProperty('MUG_ENQUIRY_NOTIFY_EMAIL') || 'swapsutra@gmail.com').trim();
+    const priceText = row.unitPrice ? '₹' + Number(row.unitPrice).toLocaleString('en-IN') : 'Price to confirm';
+    const adminText = ['Mug purchase enquiry — ' + id, 'Product: ' + row.productTitle + ' (' + row.productId + ')', 'Listed price: ' + priceText, 'Quantity: ' + quantity, 'Customer: ' + name + ' · ' + email + ' · ' + phone, 'Delivery pincode: ' + pincode, message ? 'Note: ' + message : ''].filter(String).join('\n');
+    try { sendSwapSutraEmail(owner, 'New mug purchase enquiry — ' + row.productTitle + ' (' + id + ')', adminText); } catch (e) { Logger.log('mug purchase enquiry owner email failed: ' + e); }
+    try {
+      sendSwapSutraEmail({ to: email, subject: 'We received your mug enquiry (' + id + ')',
+        htmlBody: getBrandedEmailTemplate('Your mug enquiry is with us',
+          '<p>Hi ' + escapeHtml(name.split(' ')[0]) + ',</p>'
+          + '<p>Thanks for asking about <strong>' + escapeHtml(row.productTitle) + '</strong>. We have received your enquiry for ' + quantity + ' ' + (quantity === 1 ? 'mug' : 'mugs') + '.</p>'
+          + '<p>Our team will get back to you to confirm availability, delivery charges and payment details. This enquiry is not an order or payment request.</p>'
+          + '<p>Your reference: <strong>' + id + '</strong>.</p>') });
+    } catch (e) { Logger.log('mug purchase enquiry customer email failed: ' + e); }
+    return { success: true, id: id };
+  } catch (err) {
+    Logger.log('submitMugPurchaseEnquiry failed: ' + err);
+    return { success: false, error: 'SERVER', message: 'We could not save your enquiry just now. Please try again in a minute.' };
+  }
+}
+function getAdminMugPurchaseEnquiries() {
+  if (!isAuthenticatedAdmin()) return { success: false, error: 'ADMIN_ONLY', message: 'Admins only.' };
+  const values = mugPurchaseEnquirySheet_().getDataRange().getValues();
+  const headers = values[0].map(function (h) { return String(h).trim(); });
+  const items = values.slice(1).filter(function (r) { return r.some(String); }).map(function (r) {
+    const row = {};
+    headers.forEach(function (h, i) { row[h] = r[i] instanceof Date ? r[i].toISOString() : r[i]; });
+    return row;
+  }).reverse();
+  return { success: true, items: items };
+}
 // =====================================================================
 // SPONSORED ADS — bookstores, authors and books (9 Oct 2026)
 // ---------------------------------------------------------------------
