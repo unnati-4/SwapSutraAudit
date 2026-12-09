@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { apiUrl } from '../../config/runtime';
+import AdminMugPurchaseEnquiries from './AdminMugPurchaseEnquiries';
 import { MUG_CATEGORIES } from '../../data/mugCategories';
 
 /**
@@ -14,7 +15,7 @@ import { MUG_CATEGORIES } from '../../data/mugCategories';
 
 const API = apiUrl('/api/swapsutra');
 type Row = Record<string, any>;
-const EMPTY = { id: '', title: '', description: '', category: 'bookish', imageUrl: '', price: '', mrp: '', sourceUrl: '', affiliateUrl: '', sourceMarketplace: '', vendor: '', availability: '', sortOrder: '', status: 'draft' };
+const EMPTY = { id: '', title: '', description: '', category: 'bookish', imageUrl: '', price: '', mrp: '', salesMode: 'external', sourceUrl: '', affiliateUrl: '', sourceMarketplace: '', vendor: '', availability: '', sortOrder: '', status: 'draft' };
 
 /** Same rule as Apps Script's mugMarketplaceFromUrl_, for the live hint. */
 export function marketplaceFromUrl(url: string): string {
@@ -51,7 +52,7 @@ export default function AdminMugProducts() {
   useEffect(() => { load(); }, []);
 
   const live = useMemo(() => items.filter((i) => String(i.status).toLowerCase() === 'live').length, [items]);
-  const detected = form ? marketplaceFromUrl(form.sourceUrl) : '';
+  const detected = form && form.salesMode === 'external' ? marketplaceFromUrl(form.sourceUrl) : '';
   const set = (k: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm((f) => (f ? { ...f, [k]: e.target.value } : f));
 
@@ -67,7 +68,7 @@ export default function AdminMugProducts() {
     try {
       const d = await post('saveMugProduct', body);
       if (!d?.success) { setErrors(d?.errors || {}); setNote(d?.message || 'Could not save.'); }
-      else { setNote(body.status === 'removed' ? 'Removed from the shop.' : body.status === 'live' ? 'Saved — it is live on /mugs.' : 'Saved as a draft.'); setForm(null); await load(); }
+      else { setNote(body.status === 'removed' ? 'Removed from the shop.' : body.status === 'live' ? (body.salesMode === 'enquiry' ? 'Saved — it is live on /mugs with an enquiry button.' : 'Saved — it is live on /mugs.') : 'Saved as a draft.'); setForm(null); await load(); }
     } catch { setNote('Could not save — check your connection and try again.'); }
     setSaving(false);
   };
@@ -90,18 +91,26 @@ export default function AdminMugProducts() {
         <button type="button" className="mug-btn mug-btn--quiet" onClick={load} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
       </div>
       <p className="type-caption">
-        Paste the Amazon or Flipkart product link (an affiliate link works too) and copy the name, photo link and price from that page.
-        Shoppers tap “Buy on Amazon/Flipkart” and the store opens in a new tab. The shop shows “Coming soon” until at least one mug is live.
+        Add SwapSutra-designed mugs as enquiry-based products, or list mugs sold by another store with their product link. Live products appear on /mugs.
       </p>
       {error && <p className="mug-field__error" role="alert">{error}</p>}
       {note && !form && <p className="type-caption" role="status">{note}</p>}
 
       {form && (
         <form className="admin-mugp__form" onSubmit={(e) => { e.preventDefault(); save(); }} data-testid="admin-mug-form">
-          {field('sourceUrl', 'Product link *', { type: 'url', inputMode: 'url', placeholder: 'https://www.amazon.in/dp/… or https://www.flipkart.com/…' },
-            detected ? <>Detected: <strong>{detected}</strong> — the button will say “Buy on {detected}”.</> : form.sourceUrl ? 'Other store — name it below.' : null)}
-          {!detected && field('sourceMarketplace', 'Store name', { placeholder: 'e.g. Chumbak, The Souled Store' })}
-          {field('affiliateUrl', 'Affiliate link (optional)', { type: 'url', placeholder: 'https://amzn.to/… — used for the Buy button if given' })}
+          <label className="admin-mugp__field">
+            <span className="mug-field__label">How can shoppers enquire or buy?</span>
+            <select className="mug-input" value={form.salesMode} onChange={set('salesMode')}>
+              <option value="external">Buy from another store</option>
+              <option value="enquiry">Enquire to buy from SwapSutra</option>
+            </select>
+          </label>
+          {form.salesMode === 'external' && <>
+            {field('sourceUrl', 'Product link *', { type: 'url', inputMode: 'url', placeholder: 'https://www.amazon.in/dp/… or https://www.flipkart.com/…' },
+              detected ? <>Detected: <strong>{detected}</strong> — shoppers will continue to {detected}.</> : form.sourceUrl ? 'Other store — name it below.' : null)}
+            {!detected && field('sourceMarketplace', 'Store name', { placeholder: 'e.g. Chumbak, The Souled Store' })}
+            {field('affiliateUrl', 'Affiliate link (optional)', { type: 'url', placeholder: 'https://amzn.to/… — used for the Buy button if given' })}
+          </>}
           {field('title', 'Mug name *', { maxLength: 120 })}
           <label className="admin-mugp__field">
             <span className="mug-field__label">Category *</span>
@@ -147,7 +156,7 @@ export default function AdminMugProducts() {
               {i.imageUrl ? <img src={i.imageUrl} alt="" /> : <span className="admin-mugp__noimg" aria-hidden="true">☕</span>}
               <span className="admin-mugp__meta">
                 <strong>{i.title}</strong>
-                <span className="type-caption">{i.sourceMarketplace || 'Store'} · {i.price ? `₹${i.price}` : 'no price'} · {i.category}</span>
+                <span className="type-caption">{i.salesMode === 'enquiry' ? 'SwapSutra · Enquiry' : i.sourceMarketplace || 'Store'} · {i.price ? `₹${i.price}` : 'no price'} · {i.category}</span>
               </span>
               <span className={`admin-mugs__status is-${String(i.status).toLowerCase()}`}>{String(i.status).toLowerCase() === 'live' ? 'Live' : 'Draft'}</span>
               <button type="button" className="mug-btn mug-btn--quiet" onClick={() => edit(i)}>Edit</button>
@@ -156,6 +165,7 @@ export default function AdminMugProducts() {
         </ul>
       )}
       {!loading && !items.length && !error && <p className="type-caption">No mugs listed yet. Tap “+ Add a mug”.</p>}
+      <AdminMugPurchaseEnquiries />
     </div>
   );
 }

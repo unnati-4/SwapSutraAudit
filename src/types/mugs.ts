@@ -24,6 +24,8 @@ export interface MugProduct {
   sourceMarketplace: string;
   sourceUrl: string;
   affiliateUrl: string;
+  /** Own SwapSutra designs use an enquiry flow instead of external checkout. */
+  salesMode?: 'external' | 'enquiry';
   vendor: string;
   /** Only when the source supplied it, with ratingSource naming where from. */
   rating: number | null;

@@ -6,6 +6,7 @@ import { MUG_CATEGORIES } from '../../data/mugCategories';
 import type { MugCategoryId, MugProduct } from '../../types/mugs';
 import MugProductCard, { MugPlaceholder, formatInr, sourceLabel } from './MugProductCard';
 import CustomMugEnquiry from './CustomMugEnquiry';
+import MugPurchaseEnquiry from './MugPurchaseEnquiry';
 import {
   PRICE_BANDS, SORT_OPTIONS, EMPTY_FILTERS, applyMugFilters, bandCounts, discountOf,
   filtersActive, sellersOn, type MugFilterState, type MugSort,
@@ -37,6 +38,7 @@ export default function MugsPage({ defaultName, defaultEmail }: { defaultName?: 
   const [category, setCategory] = useState<MugCategoryId | 'all'>('all');
   const [viewing, setViewing] = useState<MugProduct | null>(null);
   const [enquiryOpen, setEnquiryOpen] = useState(false);
+  const [purchaseProduct, setPurchaseProduct] = useState<MugProduct | null>(null);
   const [filters, setFilters] = useState<MugFilterState>(EMPTY_FILTERS);
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -47,6 +49,7 @@ export default function MugsPage({ defaultName, defaultEmail }: { defaultName?: 
     (async () => {
       let items: MugProduct[] = [];
       let failed = false;
+      const requestedProductId = new URLSearchParams(window.location.search).get('enquire');
       try {
         const res = await fetch(`${API}?action=getMugProducts`);
         const data = await res.json();
@@ -57,10 +60,16 @@ export default function MugsPage({ defaultName, defaultEmail }: { defaultName?: 
       // production builds (import.meta.env.DEV is false there).
       if (import.meta.env.DEV && !items.length) {
         const { DEV_SAMPLE_MUGS } = await import('../../data/mugs.dev');
-        if (alive) setLoaded({ state: 'ready', items: DEV_SAMPLE_MUGS, dev: true });
+        if (alive) {
+          setLoaded({ state: 'ready', items: DEV_SAMPLE_MUGS, dev: true });
+          if (requestedProductId) setPurchaseProduct(DEV_SAMPLE_MUGS.find((p) => p.id === requestedProductId && p.salesMode === 'enquiry') || null);
+        }
         return;
       }
-      if (alive) setLoaded(failed && !items.length ? { state: 'error' } : { state: 'ready', items, dev: false });
+      if (alive) {
+        setLoaded(failed && !items.length ? { state: 'error' } : { state: 'ready', items, dev: false });
+        if (requestedProductId) setPurchaseProduct(items.find((p) => p.id === requestedProductId && p.salesMode === 'enquiry') || null);
+      }
     })();
     return () => { alive = false; };
   }, []);
@@ -213,7 +222,7 @@ export default function MugsPage({ defaultName, defaultEmail }: { defaultName?: 
           <p className="type-caption" role="status">Dusting the shelf…</p>
         ) : shown.length ? (
           <div className="mugs-grid">
-            {shown.map((p) => <MugProductCard key={p.id} product={p} onView={setViewing} />)}
+            {shown.map((p) => <MugProductCard key={p.id} product={p} onView={setViewing} onEnquire={setPurchaseProduct} />)}
           </div>
         ) : inCategory.length ? (
           <div className="mugs-empty" data-testid="mugs-filter-empty">
@@ -280,17 +289,21 @@ export default function MugsPage({ defaultName, defaultEmail }: { defaultName?: 
             </div>
             <footer className="mug-modal__foot">
               <button type="button" className="mug-btn mug-btn--quiet" onClick={() => setViewing(null)}>Back to the shelf</button>
-              {(viewing.affiliateUrl || viewing.sourceUrl) && (
+              {viewing.salesMode === 'enquiry' ? (
+                <button type="button" className="mug-btn mug-btn--solid" onClick={() => { setPurchaseProduct(viewing); setViewing(null); }}>Enquire to buy</button>
+              ) : (viewing.affiliateUrl || viewing.sourceUrl) ? (
                 <a className="mug-btn mug-btn--solid" href={viewing.affiliateUrl || viewing.sourceUrl} target="_blank" rel="sponsored noopener noreferrer">
                   {viewing.sourceMarketplace ? `Buy on ${viewing.sourceMarketplace}` : 'Buy Now'} ↗
                 </a>
-              )}
+              ) : null}
             </footer>
           </div>
         </div>
       )}
 
       <CustomMugEnquiry open={enquiryOpen} onClose={() => setEnquiryOpen(false)}
+        defaults={{ name: defaultName || '', email: defaultEmail || '' }} />
+      <MugPurchaseEnquiry open={!!purchaseProduct} product={purchaseProduct} onClose={() => setPurchaseProduct(null)}
         defaults={{ name: defaultName || '', email: defaultEmail || '' }} />
     </div>
   );

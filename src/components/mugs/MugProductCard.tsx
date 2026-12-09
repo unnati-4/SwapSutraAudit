@@ -37,9 +37,9 @@ export function discountPercent(p: MugProduct): number | null {
   return Math.round(((p.mrp - p.price) / p.mrp) * 100);
 }
 
-const MugProductCard: React.FC<{ product: MugProduct; onView: (p: MugProduct) => void }> = ({ product, onView }) => {
+const MugProductCard: React.FC<{ product: MugProduct; onView: (p: MugProduct) => void; onEnquire: (p: MugProduct) => void }> = ({ product, onView, onEnquire }) => {
   const off = discountPercent(product);
-  const buyUrl = product.affiliateUrl || product.sourceUrl;
+  const buyUrl = product.salesMode === 'enquiry' ? '' : (product.affiliateUrl || product.sourceUrl);
   return (
     <article className="mug-card" data-testid="mug-card">
       <button type="button" className="mug-card__media" onClick={() => onView(product)} aria-label={`View ${product.title}`}>
@@ -70,11 +70,13 @@ const MugProductCard: React.FC<{ product: MugProduct; onView: (p: MugProduct) =>
         ) : null}
         <div className="mug-card__actions">
           <button type="button" className="mug-btn mug-btn--quiet" onClick={() => onView(product)}>View Mug</button>
-          {buyUrl && (
+          {product.salesMode === 'enquiry' ? (
+            <button type="button" className="mug-btn mug-btn--solid" onClick={() => onEnquire(product)}>Enquire to buy</button>
+          ) : buyUrl ? (
             <a className="mug-btn mug-btn--solid" href={buyUrl} target="_blank" rel="sponsored noopener noreferrer">
               {product.sourceMarketplace ? `Buy on ${product.sourceMarketplace}` : 'Buy Now'}<span className="sr-only"> (opens in a new tab)</span> ↗
             </a>
-          )}
+          ) : null}
         </div>
       </div>
     </article>
