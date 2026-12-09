@@ -6361,6 +6361,7 @@ function doPostHandler_(e) {
     if (action === 'getAdminCustomMugEnquiries') return respondJson(getAdminCustomMugEnquiries(data));
     if (action === 'updateCustomMugEnquiry') return respondJson(updateCustomMugEnquiry(data));
     if (action === 'getAdminMugProducts') return respondJson(getAdminMugProducts());
+    if (action === 'getAdminMugPurchaseEnquiries') return respondJson(getAdminMugPurchaseEnquiries());
     if (action === 'saveMugProduct') return respondJson(saveMugProduct(data));
     // Sponsored ads (9 Oct) — see the block after getMugProducts.
     if (action === 'getSponsoredAds') return respondJson(getSponsoredAds());
