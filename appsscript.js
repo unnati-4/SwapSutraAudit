@@ -23744,6 +23744,14 @@ function getMugProducts() {
     const values = sheet.getDataRange().getValues();
     const headers = values[0].map(function (h) { return String(h).trim(); });
     const httpUrl = function (u) { u = String(u || '').trim(); return /^https:\/\/[^\s]+$/i.test(u) ? u : ''; };
+    const mugImageUrl = function (u) {
+      const raw = String(u || '').trim();
+      if (!/^https:\/\/[^\s]+$/i.test(raw)) return '';
+      const filePath = raw.match(/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)/i);
+      const fileQuery = raw.match(/drive\.google\.com\/(?:uc|thumbnail|open)\?[^#]*\bid=([A-Za-z0-9_-]+)/i);
+      const fileId = filePath ? filePath[1] : (fileQuery ? fileQuery[1] : '');
+      return fileId ? 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(fileId) + '&sz=w1600' : raw;
+    };
     const num = function (n) { n = Number(n); return isFinite(n) && n > 0 ? n : null; };
     const items = values.slice(1).map(function (r) {
       const o = {};
@@ -23758,7 +23766,7 @@ function getMugProducts() {
       const hasRating = isFinite(rating) && rating > 0 && rating <= 5 && String(o.ratingSource || '').trim();
       return {
         id: String(o.id || ''), title: mugText_(o.title, 120), description: mugText_(o.description, 400),
-        category: String(o.category).trim(), imageUrl: httpUrl(o.imageUrl),
+        category: String(o.category).trim(), imageUrl: mugImageUrl(o.imageUrl),
         price: price, mrp: mrp && price && mrp > price ? mrp : null, currency: String(o.currency || 'INR'),
         availability: mugText_(o.availability, 40), sourceMarketplace: mugText_(o.sourceMarketplace, 40),
         sourceUrl: httpUrl(o.sourceUrl), affiliateUrl: httpUrl(o.affiliateUrl), vendor: mugText_(o.vendor, 60),
