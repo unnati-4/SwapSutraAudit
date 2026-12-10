@@ -23781,10 +23781,16 @@ const MUG_PURCHASE_ENQUIRY_HEADERS = [
   'id', 'createdAt', 'productId', 'productTitle', 'unitPrice', 'quantity',
   'name', 'email', 'phone', 'pincode', 'message', 'status', 'adminNotes', 'lastUpdatedAt'
 ];
-function mugPurchaseEnquirySheet_() {
-  const sheet = getOrCreateSheet('MugPurchaseEnquiries', MUG_PURCHASE_ENQUIRY_HEADERS);
-  ensureSheetHeaders(sheet, MUG_PURCHASE_ENQUIRY_HEADERS);
-  return sheet;
+function mugPurchaseEnquirySheet_(lockHeld) {
+  const lock = LockService.getScriptLock();
+  if (!lockHeld && !lock.tryLock(10000)) throw new Error('The mug enquiry sheet is busy. Please try again.');
+  try {
+    const sheet = getOrCreateSheet('MugPurchaseEnquiries', MUG_PURCHASE_ENQUIRY_HEADERS);
+    ensureSheetHeaders(sheet, MUG_PURCHASE_ENQUIRY_HEADERS);
+    return sheet;
+  } finally {
+    if (!lockHeld) lock.releaseLock();
+  }
 }
 function submitMugPurchaseEnquiry(data) {
   try {
@@ -23821,9 +23827,37 @@ function submitMugPurchaseEnquiry(data) {
     const now = new Date();
     const id = 'MUGQ-' + Utilities.formatDate(now, 'Asia/Kolkata', 'yyyyMMdd') + '-' + Utilities.getUuid().replace(/-/g, '').slice(0, 5).toUpperCase();
     const row = { id: id, createdAt: now, productId: product.id, productTitle: product.title, unitPrice: product.price || '', quantity: quantity, name: name, email: email, phone: phone, pincode: pincode, message: message, status: 'new', adminNotes: '', lastUpdatedAt: now };
-    const sheet = mugPurchaseEnquirySheet_();
-    const headers = sheet.getDataRange().getValues()[0].map(function (h) { return String(h).trim(); });
-    sheet.appendRow(headers.map(function (h) { return row[h] === undefined ? '' : row[h]; }));
+    const saveLock = LockService.getScriptLock();
+    if (!saveLock.tryLock(10000)) throw new Error('The mug enquiry sheet is busy. Please try again.');
+    try {
+      const sheet = mugPurchaseEnquirySheet_(true);
+      const headers = sheet.getDataRange().getValues()[0].map(function (h) { return String(h).trim(); });
+      const values = headers.map(function (h) { return row[h] === undefined ? '' : row[h]; });
+      const idCol = headers.indexOf('id') + 1;
+      let saved = false, lastWriteError = null;
+      for (let attempt = 0; attempt < 3 && !saved; attempt++) {
+        try {
+          sheet.appendRow(values);
+          saved = true;
+        } catch (writeError) {
+          lastWriteError = writeError;
+          // Sheets can return a transient service error after accepting the
+          // write. Check the unique enquiry ID before retrying to avoid a
+          // duplicate row if the first append actually succeeded.
+          try {
+            const lastRow = sheet.getLastRow();
+            if (lastRow > 1 && idCol > 0) {
+              const ids = sheet.getRange(2, idCol, lastRow - 1, 1).getDisplayValues();
+              saved = ids.some(function (entry) { return String(entry[0]) === id; });
+            }
+          } catch (checkError) { /* allow the bounded retry below */ }
+          if (!saved && attempt < 2) Utilities.sleep(250 * (attempt + 1));
+        }
+      }
+      if (!saved) throw lastWriteError || new Error('The enquiry could not be written to the sheet.');
+    } finally {
+      saveLock.releaseLock();
+    }
     const owner = String(PropertiesService.getScriptProperties().getProperty('MUG_ENQUIRY_NOTIFY_EMAIL') || 'swapsutra@gmail.com').trim();
     const priceText = row.unitPrice ? '₹' + Number(row.unitPrice).toLocaleString('en-IN') : 'Price to confirm';
     const adminText = ['Mug purchase enquiry — ' + id, 'Product: ' + row.productTitle + ' (' + row.productId + ')', 'Listed price: ' + priceText, 'Quantity: ' + quantity, 'Customer: ' + name + ' · ' + email + ' · ' + phone, 'Delivery pincode: ' + pincode, message ? 'Note: ' + message : ''].filter(String).join('\n');
